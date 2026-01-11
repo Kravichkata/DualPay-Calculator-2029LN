@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>DualPay — Калкулатор за ресто</title>
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CDN -->
+  <script>
+    // Tailwind config for custom colors and fonts
+    tailwind_config = {
+      theme: {
+        extend: {
+          colors: {
+            'app-light-blue': '#E6F3FF',
+            'accent-forest': '#0B6B3A', /* горско зелено за бутони/лого/акценти */
+            'tile-green': '#9AE6B4',
+            'app-dark-blue': '#0B2540' /* за полето Сума за плащане */
+          },
+          fontFamily: {
+            heading: ['Comfortaa', 'sans-serif'],
+            data: ['Montserrat', 'sans-serif']
+          },
+          boxShadow: {
+            'deep-app': '0 20px 50px rgba(3,10,34,0.35), inset 0 1px 0 rgba(255,255,255,0.03)'
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    :root{
+      --rate: 1.95583; /* 1 EUR = 1.95583 BGN */
+    }
+
+    html,body{height:100%}
+    body{
+      font-family: 'Montserrat', sans-serif;
+      background: linear-gradient(180deg,#dff3ff 0%, #eaf8ff 100%);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:20px;
+    }
+
+    /* App shell */
+    .app {
+      width:100%;
+      max-width:460px;
+      height:calc(100vh - 40px);
+      background: rgba(235,248,255,0.45); /* light glass tint */
+      border-radius: 20px;
+      position:relative;
+      overflow:hidden;
+      box-shadow: var(--tw-ring-offset-shadow), var(--tw-shadow, 0 10px 30px rgba(2,6,23,0.18)), 0 30px 60px rgba(3,10,34,0.25);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display:flex;
+      flex-direction:column;
+    }
+
+    /* Dynamic chessboard background */
+    .symbol-grid{
+      position:absolute;
+      inset:0;
+      z-index:0;
+      pointer-events:none;
+      display:grid;
+      grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+      grid-auto-rows: 64px;
+      gap: 4px;
+      padding: 14px;
+      align-content: start;
+      opacity: 0.95;
+    }
+
+    .symbol-cell{
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-family: 'Comfortaa', sans-serif;
+      font-size: 22px;
+      color: rgba(11,37,64,0.12); /* clearly visible but soft */
+      transform-origin:center;
+      will-change: transform;
+    }
+
+    /* float animation */
+    @keyframes floaty {
+      0% { transform: translate3d(0,0,0) rotate(0deg) scale(1); }
+      25% { transform: translate3d(-6px,-4px,0) rotate(-2.5deg) scale(1.02); }
+      50% { transform: translate3d(4px,6px,0) rotate(1.5deg) scale(0.98); }
+      75% { transform: translate3d(-2px,3px,0) rotate(-1deg) scale(1.01); }
+      100% { transform: translate3d(0,0,0) rotate(0deg) scale(1); }
+    }
+
+    .symbol-cell.animated{
+      animation-name: floaty;
+      animation-duration: 6s;
+      animation-iteration-count: infinite;
+      animation-timing-function: ease-in-out;
+      animation-direction: alternate;
+    }
+
+    /* Content area sits above background */
+    .content{
+      position:relative;
+      z-index:2;
+      padding:18px;
+      display:flex;
+      flex-direction:column;
+      gap:12px;
+      height:100%;
+    }
+
+    header{
+      display:flex;
+      align-items:center;
+      gap:12px;
+    }
+
+    /* Logo tile */
+    .logo-tile{
+      width:56px;
+      height:56px;
+      border-radius:12px;
+      background: linear-gradient(180deg, #bfeecf, #9AE6B4);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-family:'Comfortaa',sans-serif;
+      color:#05381f;
+      font-weight:700;
+      box-shadow: 0 6px 18px rgba(10,40,20,0.12);
+      flex-shrink:0;
+    }
+
+    .app-title{
+      font-family: 'Comfortaa', sans-serif;
+      color:#052034;
+      font-size:18px;
+      line-height:1;
+    }
+
+    .app-subtitle{
+      font-size:12px;
+      color:#07324b;
+      opacity:0.9;
+      font-family: 'Montserrat', sans-serif;
+    }
+
+    /* Main card area (centered for one-handed usage lower on screen) */
+    .main {
+      margin-top:auto;
+      margin-bottom:auto;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+    }
+
+    /* Inputs */
+    .input-card{
+      background: rgba(4,10,24,0.06);
+      border-radius:12px;
+      padding:12px;
+      display:flex;
+      gap:10px;
+      align-items:center;
+      box-shadow: 0 6px 20px rgba(3,10,34,0.06);
+    }
+
+    .amount-field{
+      background: var(--amount-bg, #0B2540);
+      color: white;
+      border-radius:10px;
+      padding:12px;
+      flex:1;
+      display:flex;
+      gap:8px;
+      align-items:center;
+    }
+
+    .amount-field input[type="number"]{
+      background:transparent;
+      border:0;
+      outline:0;
+      color:white;
+      font-size:20px;
+      font-family: 'Montserrat', sans-serif;
+      width:100%;
+    }
+
+    .currency-select{
+      background: transparent;
+      color: white;
+      border: 1px solid rgba(255,255,255,0.08);
+      padding:6px 8px;
+      border-radius:8px;
+      font-weight:600;
+      font-family:'Montserrat',sans-serif;
+    }
+
+    /* Paid fields side by side (stack on small) */
+    .paid-row{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:8px;
+    }
+    @media (max-width:420px){
+      .paid-row{ grid-template-columns: 1fr; }
+      .logo-tile{ width:48px;height:48px;border-radius:10px }
+      .app-title{ font-size:16px }
+    }
+
+    .paid-field{
+      background:white;
+      border-radius:10px;
+      padding:10px;
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+    }
+    .paid-field input{
+      border:0;
+      outline:0;
+      font-size:18px;
+      font-family:'Montserrat',sans-serif;
+    }
+    .label{
+      font-size:12px;
+      color:#063049;
+      font-weight:600;
+      font-family:'Montserrat',sans-serif;
+    }
+
+    /* Segmented control for rest currency */
+    .segmented{
+      display:inline-flex;
+      background: rgba(4,10,24,0.06);
+      border-radius:999px;
+      padding:4px;
+      gap:4px;
+    }
+    .segmented button{
+      padding:8px 12px;
+      border-radius:999px;
+      border:0;
+      background:transparent;
+      font-weight:700;
+      color:#063049;
+      font-family:'Montserrat',sans-serif;
+    }
+    .segmented button.active{
+      background: linear-gradient(180deg, rgba(10,107,58,0.12), rgba(11,107,58,0.18));
+      color: var(--tw-prose-bulleted, #063049);
+      box-shadow: 0 6px 18px rgba(11,107,58,0.12);
+    }
+
+    /* Resto box */
+    .rest-box{
+      margin-top:6px;
+      background:linear-gradient(90deg, rgba(11,107,58,0.06), rgba(11,107,58,0.03));
+      border-radius:12px;
+      padding:12px;
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+      align-items:flex-start;
+      transform-origin:center;
+      transition: all .35s cubic-bezier(.2,.9,.2,1);
+      opacity:0;
+      transform: translateY(6px) scale(.98);
+      pointer-events:none;
+    }
+    .rest-box.visible{
+      opacity:1;
+      transform: translateY(0) scale(1);
+      pointer-events:auto;
+    }
+
+    .rest-amount{
+      font-size:22px;
+      font-weight:700;
+      color:#042332;
+      font-family:'Montserrat',sans-serif;
+    }
+
+    .secondary{
+      font-size:12px;
+      color:#08364a;
+      opacity:0.9;
+    }
+
+    /* Error box */
+    .error{
+      background: linear-gradient(180deg,#FFEDEE,#FFD4D4);
+      color:#8b0f0f;
+      border-radius:10px;
+      padding:10px;
+      font-weight:700;
+      display:flex;
+      gap:8px;
+      align-items:center;
+    }
+
+    footer{
+      font-size:12px;
+      color:#063049;
+      opacity:0.95;
+      display:flex;
+      justify-content:center;
+      gap:8px;
+      align-items:center;
+      padding:8px 12px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+      border-top: 1px solid rgba(6,48,73,0.03);
+    }
+
+    /* Primary button */
+    .btn-primary{
+      background: linear-gradient(180deg, var(--accent, #0B6B3A), #09562f);
+      color:white;
+      padding:10px 14px;
+      border-radius:10px;
+      font-weight:700;
+      box-shadow: 0 8px 24px rgba(11,107,58,0.18);
+      border:0;
+      font-family:'Montserrat',sans-serif;
+    }
+
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="DualPay — Калкулатор за ресто">
+    <!-- dynamic chessboard background -->
+    <div id="symbolGrid" class="symbol-grid" aria-hidden="true"></div>
+
+    <div class="content">
+      <header>
+        <div class="logo-tile" id="logoTile">€ ⇄ лв</div>
+        <div>
+          <div class="app-title">DualPay</div>
+          <div class="app-subtitle">Бързо ресто — една ръка</div>
+        </div>
+        <div class="ml-auto" style="display:flex;gap:8px;align-items:center">
+          <button id="installBtn" class="btn-primary" style="font-size:13px;padding:8px 10px">Инсталирай</button>
+        </div>
+      </header>
+
+      <main class="main" role="main">
+        <!-- Сума за плащане -->
+        <div class="input-card" style="margin-top:4px">
+          <div style="flex:1">
+            <div class="label" style="margin-bottom:6px">Сума за плащане</div>
+            <div class="amount-field" style="--amount-bg:var(--app-dark-blue)">
+              <input id="dueAmount" inputmode="decimal" type="number" min="0" step="0.01" placeholder="0.00" aria-label="Сума за плащане">
+              <select id="dueCurrency" class="currency-select" aria-label="Валута за сума">
+                <option value="BGN">BGN</option>
+                <option value="EUR">EUR</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Платено полета -->
+        <div class="paid-row">
+          <div class="paid-field">
+            <div class="label">Платено в лв</div>
+            <input id="paidBgn" inputmode="decimal" type="number" min="0" step="0.01" placeholder="0.00" />
+          </div>
+          <div class="paid-field">
+            <div class="label">Платено в €</div>
+            <input id="paidEur" inputmode="decimal" type="number" min="0" step="0.01" placeholder="0.00" />
+          </div>
+        </div>
+
+        <!-- Error -->
+        <div id="errorBox" class="error" style="display:none">
+          <span>Недостатъчна платена сума</span>
+        </div>
+
+        <!-- Segmented rest currency -->
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div style="display:flex;flex-direction:column">
+            <div class="label">Покажи ресто в</div>
+            <div class="segmented" role="tablist" aria-label="Избор на валута за ресто">
+              <button id="segBgn" class="active" role="tab" aria-selected="true">BGN</button>
+              <button id="segEur" role="tab">EUR</button>
+            </div>
+          </div>
+          <div style="margin-left:auto">
+            <button id="clearBtn" class="btn-primary" style="background:linear-gradient(180deg,#0B6B3A,#09562f);">Изчисти</button>
+          </div>
+        </div>
+
+        <!-- Resto box -->
+        <div id="restBox" class="rest-box" aria-live="polite">
+          <div class="rest-amount" id="restAmount">0.00 BGN</div>
+          <div class="secondary" id="restSecondary">≈ 0.00 EUR</div>
+        </div>
+      </main>
+
+      <footer>
+        <div>Курс: 1 EUR = 1.95583 BGN</div>
+        <div>© Христо Стоицев</div>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    /* ====================================================
+       Helpers & initial data
+       ==================================================== */
+    const RATE = 1.95583; // 1 EUR = 1.95583 BGN (fixed per requirement)
+
+    // Elements
+    const symbolGrid = document.getElementById('symbolGrid');
+    const dueAmountEl = document.getElementById('dueAmount');
+    const dueCurrencyEl = document.getElementById('dueCurrency');
+    const paidBgnEl = document.getElementById('paidBgn');
+    const paidEurEl = document.getElementById('paidEur');
+    const segBgn = document.getElementById('segBgn');
+    const segEur = document.getElementById('segEur');
+    const restBox = document.getElementById('restBox');
+    const restAmount = document.getElementById('restAmount');
+    const restSecondary = document.getElementById('restSecondary');
+    const errorBox = document.getElementById('errorBox');
+    const clearBtn = document.getElementById('clearBtn');
+    const installBtn = document.getElementById('installBtn');
+    const logoTile = document.getElementById('logoTile');
+
+    // State
+    let restCurrency = 'BGN'; // or 'EUR'
+
+    /* ====================================================
+       Dynamic chessboard background generator
+       - Alternates "€" and "лв" strictly in a chess pattern.
+       - Adds subtle float animation with varying delays/speeds.
+       ==================================================== */
+    function buildSymbolGrid() {
+      // Clear existing
+      symbolGrid.innerHTML = '';
+      // compute number of columns based on container width and tile size
+      const tileSize = 64 + 4; // grid row + gap estimate
+      const cols = Math.max(6, Math.floor(symbolGrid.clientWidth / 68)); // minimum columns
+      const rows = Math.max(6, Math.floor(symbolGrid.clientHeight / 68) + 2);
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'symbol-cell animated';
+          // alternate strictly: (r + c) % 2 == 0 -> "€", else "лв"
+          cell.textContent = ((r + c) % 2 === 0) ? '€' : 'лв';
+          // vary animation duration and delay
+          const dur = 5 + ((r + c) % 5) * 0.8; // 5s to ~8.2s
+          const delay = ((r * cols + c) % 7) * 0.15;
+          cell.style.animationDuration = dur + 's';
+          cell.style.animationDelay = delay + 's';
+          // vary font size slightly
+          const fs = 18 + ((r + c) % 3) * 2;
+          cell.style.fontSize = fs + 'px';
+          // ensure visible contrast
+          cell.style.color = 'rgba(4,30,54,0.14)';
+          symbolGrid.appendChild(cell);
+        }
+      }
+    }
+
+    // Rebuild grid on resize/orientation changes
+    window.addEventListener('resize', () => {
+      buildSymbolGrid();
+    });
+    // initial
+    setTimeout(buildSymbolGrid, 60);
+
+    /* ====================================================
+       Calculation logic
+       - All values are parsed as floats.
+       - Convert paid amounts to a single currency for comparison.
+       - Show error if total paid < due.
+       - Show rest in selected restCurrency and secondary equivalent.
+       ==================================================== */
+
+    function parseFloatSafe(v) {
+      const n = parseFloat(v);
+      return isNaN(n) ? 0 : n;
+    }
+
+    function toBgn(eur) { return eur * RATE; }
+    function toEur(bgn) { return bgn / RATE; }
+
+    function formatAmount(v, curr) {
+      return v.toFixed(2) + ' ' + curr;
+    }
+
+    function updateCalc() {
+      const due = parseFloatSafe(dueAmountEl.value);
+      const dueCurr = dueCurrencyEl.value;
+
+      // get paid amounts
+      const paidBgn = parseFloatSafe(paidBgnEl.value);
+      const paidEur = parseFloatSafe(paidEurEl.value);
+
+      // compute total paid in BGN and EUR
+      const totalPaidBgn = paidBgn + toBgn(paidEur);
+      const totalPaidEur = toEur(paidBgn) + paidEur;
+
+      // convert due to BGN for compare
+      const dueInBgn = (dueCurr === 'BGN') ? due : toBgn(due);
+
+      if (totalPaidBgn + 0.000001 < dueInBgn) {
+        // insufficient
+        errorBox.style.display = 'flex';
+        restBox.classList.remove('visible');
+      } else {
+        errorBox.style.display = 'none';
+        // compute rest in requested display currency
+        let restVal = 0;
+        if (restCurrency === 'BGN') {
+          restVal = totalPaidBgn - dueInBgn;
+          restAmount.textContent = formatAmount(restVal, 'BGN');
+          restSecondary.textContent = '≈ ' + formatAmount(toEur(restVal), 'EUR');
+        } else {
+          // show in EUR
+          const dueInEur = (dueCurr === 'EUR') ? due : toEur(due);
+          const totalPaid = totalPaidEur;
+          restVal = totalPaid - dueInEur;
+          restAmount.textContent = formatAmount(restVal, 'EUR');
+          restSecondary.textContent = '≈ ' + formatAmount(toBgn(restVal), 'BGN');
+        }
+        restBox.classList.add('visible');
+      }
+    }
+
+    // wire input events (real-time)
+    [dueAmountEl, dueCurrencyEl, paidBgnEl, paidEurEl].forEach(el => {
+      el.addEventListener('input', updateCalc);
+      el.addEventListener('change', updateCalc);
+    });
+
+    // segmented control
+    function setRestCurrency(c) {
+      restCurrency = c;
+      if (c === 'BGN') {
+        segBgn.classList.add('active');
+        segEur.classList.remove('active');
+        segBgn.setAttribute('aria-selected','true');
+        segEur.setAttribute('aria-selected','false');
+      } else {
+        segEur.classList.add('active');
+        segBgn.classList.remove('active');
+        segEur.setAttribute('aria-selected','true');
+        segBgn.setAttribute('aria-selected','false');
+      }
+      updateCalc();
+    }
+    segBgn.addEventListener('click', () => setRestCurrency('BGN'));
+    segEur.addEventListener('click', () => setRestCurrency('EUR'));
+
+    // clear button
+    clearBtn.addEventListener('click', () => {
+      dueAmountEl.value = '';
+      paidBgnEl.value = '';
+      paidEur.value = '';
+      restBox.classList.remove('visible');
+      errorBox.style.display = 'none';
+      updateCalc();
+    });
+
+    /* ====================================================
+       Generate dynamic icons:
+       - SVG icon (for manifest) with tile in accent color and "€ ⇄ лв" in Comfortaa.
+       - Canvas icon for favicon and in-app usage.
+       - Create blob manifest and register as <link rel="manifest"> via Blob object.
+       - Register Service Worker created from Blob.
+       ==================================================== */
+
+    // Create SVG icon string using template literals. Use encodeURIComponent for data URL.
+    function createSvgIcon(size = 512, bg = '#9AE6B4', fg = '#05381f') {
+      const text = '€ ⇄ лв';
+      const fontSize = Math.round(size / 6);
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
+          <rect width="100%" height="100%" rx="${Math.round(size * 0.12)}" fill="${bg}" />
+          <text x="50%" y="52%" fill="${fg}" font-family="Comfortaa, sans-serif" font-weight="700"
+            font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle">${text}</text>
+        </svg>
+      `;
+      return svg.trim();
+    }
+
+    // Canvas icon drawing (for favicon)
+    function createCanvasIconDataURL(){
+      const size = 256;
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+
+      // background
+      ctx.fillStyle = '#9AE6B4';
+      roundRect(ctx, 0, 0, size, size, size * 0.12);
+      ctx.fill();
+
+      // draw symbol line
+      ctx.fillStyle = '#05381f';
+      ctx.font = '700 48px Comfortaa, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('DualPay', size/2, size*0.34);
+
+      ctx.font = '700 72px Comfortaa, sans-serif';
+      ctx.fillText('€ ⇄ лв', size/2, size*0.68);
+
+      return c.toDataURL('image/png');
+    }
+
+    // helper roundRect for canvas
+    function roundRect(ctx, x, y, w, h, r) {
+      if (w < 2 * r) r = w / 2;
+      if (h < 2 * r) r = h / 2;
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    // Apply canvas icon as favicon and also put small preview into logoTile using IMG
+    const canvasIcon = createCanvasIconDataURL();
+    const faviconLink = document.createElement('link');
+    faviconLink.rel = 'icon';
+    faviconLink.href = canvasIcon;
+    document.head.appendChild(faviconLink);
+
+    // Put small version inside the logo tile as background for crispness
+    const logoImg = document.createElement('img');
+    logoImg.src = canvasIcon;
+    logoImg.alt = 'DualPay logo';
+    logoImg.style.width = '100%';
+    logoImg.style.height = '100%';
+    logoImg.style.objectFit = 'cover';
+    logoImg.style.borderRadius = '10px';
+    // Replace text content with canvas icon for a more consistent look
+    logoTile.textContent = '';
+    logoTile.appendChild(logoImg);
+
+    // Create SVG data URL for manifest icons
+    const svg512 = createSvgIcon(512);
+    const svgDataUrl = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg512);
+
+    // Create manifest blob
+    const manifest = {
+      name: "DualPay",
+      short_name: "DualPay",
+      description: "Калкулатор за ресто BGN ⇄ EUR",
+      start_url: ".",
+      display: "standalone",
+      background_color: "#E6F3FF",
+      theme_color: "#0B6B3A",
+      icons: [
+        {
+          src: svgDataUrl,
+          sizes: "512x512",
+          type: "image/svg+xml",
+          purpose: "any maskable"
+        },
+        {
+          src: canvasIcon,
+          sizes: "256x256",
+          type: "image/png",
+          purpose: "any"
+        }
+      ]
+    };
+
+    const manifestBlob = new Blob([JSON.stringify(manifest)], {type: 'application/json'});
+    const manifestURL = URL.createObjectURL(manifestBlob);
+    const manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    manifestLink.href = manifestURL;
+    document.head.appendChild(manifestLink);
+
+    // Small helper to prompt install button (deferred prompt)
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = 'inline-flex';
+    });
+
+    installBtn.addEventListener('click', async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+      } else {
+        // On many browsers it's not possible to programmatically trigger install; show hint
+        alert('Използвайте "Добави към началния екран" от менюто на браузъра, за да инсталирате приложението.');
+      }
+    });
+
+    /* ====================================================
+       Service Worker generation via Blob for single-file PWA
+       - The SW will attempt to serve the single HTML file from cache.
+       - Register the SW created from a Blob URL.
+       ==================================================== */
+    if ('serviceWorker' in navigator) {
+      const swCode = `
+        const CACHE_NAME = 'dualpay-cache-v1';
+        const PRECACHE = [
+          './'
+        ];
+        self.addEventListener('install', event => {
+          event.waitUntil(
+            caches.open(CACHE_NAME).then(cache => cache.addAll(PRECACHE))
+          );
+          self.skipWaiting();
+        });
+        self.addEventListener('activate', event => {
+          event.waitUntil(self.clients.claim());
+        });
+        self.addEventListener('fetch', event => {
+          // Network first, fallback to cache
+          event.respondWith(
+            fetch(event.request).catch(() => caches.match(event.request)).then(resp => resp || caches.match('./'))
+          );
+        });
+      `;
+      const swBlob = new Blob([swCode], {type: 'application/javascript'});
+      const swUrl = URL.createObjectURL(swBlob);
+      navigator.serviceWorker.register(swUrl).catch(err => {
+        // registration may fail in file:// contexts
+        console.warn('SW регистрация неуспешна:', err);
+      });
+    }
+
+    /* ====================================================
+       Small UX touches: input formatting, keyboard-friendly defaults
+       ==================================================== */
+    // Focus due amount on load for quick one-handed entry
+    setTimeout(() => dueAmountEl.focus(), 400);
+
+    // Ensure parse and update when user types decimals with comma
+    function normalizeInput(e){
+      if (e.target.value && typeof e.target.value === 'string') {
+        e.target.value = e.target.value.replace(',', '.');
+      }
+    }
+    [dueAmountEl, paidBgnEl, paidEurEl].forEach(el => {
+      el.addEventListener('input', normalizeInput);
+    });
+
+    // Initial calc
+    updateCalc();
+
+    // Rebuild grid on orientation change for phones
+    window.addEventListener('orientationchange', () => setTimeout(buildSymbolGrid, 200));
+
+    /* ====================================================
+       Notes:
+       - The rate is fixed per requirement (1 EUR = 1.95583 BGN).
+       - Manifest and Service Worker are created from Blobs so the single file can generate/install the PWA.
+       - The canvas icon is applied as favicon and inside the logo tile; the SVG is embedded in the manifest for crisp maskable icon.
+       ==================================================== */
+  </script>
+</body>
+</html>
